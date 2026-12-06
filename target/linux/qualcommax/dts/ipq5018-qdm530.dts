@@ -65,8 +65,110 @@
 		 * off the critical path. (U-Boot builds the cmdline itself and ignores
 		 * its bootargs env, so this has to live in the FDT bootargs-append.)
 		 */
-		bootargs-append = " root=/dev/ubiblock0_1 swiotlb=1 coherent_pool=2M";
+		/*
+		 * The AER/PME hazard this board has, and where its mitigation now lives.
+		 *
+		 * The 5G modem on pcie1 crashes its link whenever it SSRs (poor RF, or a
+		 * D3hot power transition). The root port raises a PCIe AER interrupt, and
+		 * the AER service (aer_isr -> pci_walk_bus -> find_device_iter) reads the
+		 * config space of every device to find the source - including the modem,
+		 * whose link is now down. That read is an MMIO to a dead link with no
+		 * completion: it HANGS the CPU in the handler, the external tlmm26 watchdog
+		 * goes unfed for >1.5 s, and the board resets silently. Proven by
+		 * pstore-ftrace (aer_isr -> ... -> dw_pcie_rd_other_conf hanging). PME walks
+		 * config space on an error the same way.
+		 *
+		 * This used to be handled with "pci=noaer pcie_ports=compat" here, which
+		 * works but is a sledgehammer: it disables AER machine-wide and puts EVERY
+		 * port service on EVERY host into compat mode. Patch 0977 does it per host
+		 * instead - qcom_pcie_host_init() clears host->native_aer and
+		 * native_pme for the IPQ5018 cfg, before pci_host_probe() creates the
+		 * service devices - so AER and PME are never instantiated on these two
+		 * hosts while the rest of portdrv works normally.
+		 *
+		 * The arguments are therefore GONE from this line.
+		 *
+		 * The arguments are OFF, but measure what that actually changes before
+		 * trusting the equivalence (HW 2026-11-01, both states flashed):
+		 *   with them:    `pcieport` binds 0 root ports - portdrv never probes
+		 *   without them: `pcieport` binds both - 0977 only keeps the AER and PME
+		 *                 SERVICES from registering, it does not stop portdrv
+		 * So 0977 is not equivalent on that point. What it costs is NOT established:
+		 * zero port services are instantiated either way, so portdrv binding with
+		 * nothing to offer has no demonstrated consequence. Nor is 0977 disproven -
+		 * a modem death took the link down under it without hanging the host, which
+		 * is consistent with the suppression working, though not causal isolation
+		 * (a settled dead link is the easy case; a walk racing link loss is the one
+		 * that bit us). What it still needs is a spontaneous modem SSR under 0977
+		 * with no silent reset.
+		 *
+		 * Do NOT use these as checks: /sys/bus/pci_express/devices is empty either
+		 * way, and the PCI core creates aer_dev_* for any AER-capable device.
+		 * Measure `ls /sys/bus/pci/drivers/pcieport/` instead - count the device
+		 * symlinks, not the directory entries: 0 bound root ports with the
+		 * arguments, 2 without.
+		 *
+		 * One read is known to hang, and the record is deliberately narrow: a
+		 * userspace `hexdump -s 256 -n 512` of 0001:00:00.0/config - the ROOT
+		 * PORT, 32-bit reads from offset 0x100, while the modem downstream had no
+		 * link - hung the CPU until the tlmm26 watchdog bit. That is the root
+		 * port's own DBI window, NOT the downstream path the AER walk used, and
+		 * neither bootarg gates a userspace config read, so it says nothing about
+		 * either. Do not generalise it to "any extended-config read on this
+		 * hierarchy" and do not repeat it to find out.
+		 *
+		 * Restoring the arguments was tried on hardware and did NOT restore the WAN:
+		 * that outage was the modem's radio parked in MODE_ONLY_LOW_POWER, which
+		 * lives in the modem and survives a mains power cycle. This line was never
+		 * it. Keep the two apart when judging either change.
+		 *
+		 * Do NOT use /sys/bus/pci_express/devices as a check. It is empty on this
+		 * board either way - with 0977 because AER and PME are the only services
+		 * these ports offer, and in compat mode because portdrv is off - so it
+		 * cannot tell the two apart. The same goes for the aer_dev_* files, which
+		 * the PCI core creates for any AER-capable device. The failure mode if
+		 * 0977 does not hold is the silent reset above, on the NEXT modem SSR and
+		 * not necessarily at boot: a reboot with no panic record in pstore.
+		 * To revert: put " pci=noaer pcie_ports=compat" back on the line below.
+		 *
+		 * Unchanged by any of this: no runtime function/bus reset exists for this
+		 * endpoint at all. quirk_no_bus_reset is declared for QCOM 0x0308
+		 * (SDX62/SDX65) in drivers/pci/quirks.c, which leaves reset_methods[0] == 0,
+		 * so pci_reset_supported() is false - that is why mhi-pci-generic's
+		 * recovery ends in "Recovery failed: -25" (-ENOTTY from
+		 * pci_try_reset_function()) and why the endpoint has no reset_method sysfs
+		 * attribute. And nothing here recovers the MODEM: HW-tested 2026-10-29, a
+		 * host-side re-bind and a PCI remove+rescan free a daemon wedged on the dead
+		 * link but do NOT clear an MHI SYSERR latch. Patch 0978 was executed once on
+		 * hardware (2026-11-01) against an already-dead link: it quiesced, re-cycled
+		 * the link, timed out after 30 s and returned -ETIMEDOUT without hanging the
+		 * host - but the link did not come back, so it is still unproven as a
+		 * recovery. See docs/qdm530/aer-hang.md.
+		 */
+		bootargs-append = " root=/dev/ubiblock0_1 swiotlb=1 coherent_pool=2M pci=noaer pcie_ports=compat";
 		stdout-path = "serial0:115200n8";
+	};
+
+	/*
+	 * ramoops/pstore: the external tlmm26 WDT reboots the board SILENTLY (no
+	 * panic, logread cleared), so the cause of the recurring reboots leaves no
+	 * trace. Carve 1 MiB of general DRAM just below the firmware reserve
+	 * (tz_apps@4a400000) for a persistent RAM console + function trace; a warm
+	 * WDT reset keeps DRAM, so the pre-reset state survives into /sys/fs/pstore.
+	 * KEPT after the AER hang was pinned with it: this board resets silently by
+	 * design (external WDT, no panic path), so without a persistent console a
+	 * future reset leaves no trace at all. The cost is 1 MiB of DRAM.
+	 */
+	reserved-memory {
+		ramoops@4a300000 {
+			compatible = "ramoops";
+			reg = <0x0 0x4a300000 0x0 0x100000>;
+			record-size = <0x20000>;
+			console-size = <0x40000>;
+			ftrace-size = <0x40000>;
+			pmsg-size = <0x20000>;
+			ecc = <0x1>;
+		};
 	};
 
 	keys {
@@ -440,11 +542,12 @@
  * phy-mux (0x10540). This board uses pcie1 for the modem WAN, so the combo PHY
  * must stay with PCIe: enabling the USB3 PHY flips the mux to USB and the pcie1
  * PHY then reads all-zero and the modem never trains (see &usbphy1 and
- * docs/qdm530/pcie1-modem-combo-phy.md). And mainline dwc3 refuses to register
- * its core without the SuperSpeed PHY ("dwc3-qcom: failed to register DWC3 Core"
- * / xhci "can't setup: -110"), so there is no USB2-only fallback - with usbphy1
- * off the whole dwc3 controller is dead. Rather than leave it stuck in a
- * permanent deferred-probe failure, the controller and its HS PHY are disabled.
+ * docs/qdm530/pcie1-modem-combo-phy.md). With usbphy1 off, dwc3 as configured on
+ * THIS board did not come up either ("dwc3-qcom: failed to register DWC3 Core"
+ * / xhci "can't setup: -110"); no USB2-only configuration was attempted, so
+ * whether one is possible here is untested rather than ruled out. Rather than
+ * leave the controller stuck in a permanent probe failure, it and its HS PHY
+ * are disabled.
  *
  * Consequence: no USB host on the board - the modem's USB AT/DIAG ports do NOT
  * enumerate and a USB-tethering/dongle WAN is not available. The modem is
@@ -529,8 +632,12 @@
  * mode, so no host firmware blob is loaded for normal operation (the .fw/.edl
  * in the driver are EDL-recovery only). Data rides the IP_HW0 (rmnet/QMAP)
  * channel; control is QMI-over-QRTR (mhi0_IPCR), brought up by wwand
- * (device=qrtr). No modem-power regulator: the modem powers itself on this
- * board. See docs/qdm530/pcie1-modem-combo-phy.md.
+ * (device=qrtr). There is no modem-power regulator and no modem reset or power
+ * GPIO in this DTS, and none in the vendor DTB either - but that is not the same
+ * as the board having no such line: the vendor drives GPIO 23/27/28/29 for the
+ * modem from userspace with hard-coded numbers (see the userspace-GPIO section of
+ * docs/qdm530/aer-hang.md). Those four are deliberately left unclaimed here.
+ * See also docs/qdm530/pcie1-modem-combo-phy.md.
  *
  * Two things had to be right for the link to train (both verified on HW):
  *   1. usbphy1 (USB3) OFF - the pcie1 PHY is a combo PCIe/USB3 PHY and USB3
@@ -672,11 +779,21 @@
  */
 
 /*
- * Thermal sensor (tsens) DISABLED - a hardware limitation, not just a workaround.
- * This board's calibration fuses are unprogrammed: the vendor firmware's own tsens
- * already logs "qcom-tsens 4a8000.thermal-sensor: tsens calibration failed", so SoC
- * thermal sensing never worked on this unit (cf. the all-0xff WiFi caldata and the
- * qfprom reads that crash the SoC - the same unprovisioned OTP). On mainline the
+ * Thermal sensor (tsens) DISABLED.
+ *
+ * What is OBSERVED: the vendor firmware's own tsens logs
+ * "qcom-tsens 4a8000.thermal-sensor: tsens calibration failed", so SoC thermal
+ * sensing did not work on this unit under the vendor's own stack either.
+ *
+ * What is INFERRED, and should not be read as settled: that the cause is
+ * unprogrammed calibration fuses. "Calibration failed" is also consistent with an
+ * access problem, a different fuse layout than the driver expects, or a driver bug
+ * - and the two things cited alongside it do not close the gap. The all-0xff WiFi
+ * caldata lives in the 0:art flash partition, a different region entirely, not in
+ * qfprom; and a qfprom read crashing the SoC says the access is unsafe, not that
+ * the fuse is blank. Deciding this needs the B5 diagnosis, not this comment.
+ *
+ * Why it is off regardless: on mainline the
  * uncalibrated tsens probe is also deferred (its qfprom/nvmem cells come up late) and
  * runs at ~9.4s, after "Freeing unused kernel memory" freed the __init sections; its
  * probe then calls init_tsens_v1_no_rpm() (an __init function) and the CPU faults on

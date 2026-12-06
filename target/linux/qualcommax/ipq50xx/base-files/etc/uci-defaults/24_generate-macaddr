@@ -1,3 +1,23 @@
+# Radio addresses are NOT set here, and the reason is worth writing down because the first
+# attempt got it wrong in two ways at once, both only visible on hardware:
+#
+#  1. It wrote `macaddr` on the `wifi-device` section. For mac80211 that field is a phy
+#     SELECTOR, not a setter - our sections already select by `path`, so the write was inert
+#     (uci said da:12:ff:ea:7e:2e while the interface stayed on 00:03:7f:12:2a:2a), and
+#     writing a non-matching address there risks breaking phy matching instead.
+#     The setter is `macaddr` on the `wifi-iface`.
+#  2. It ran here at all. The QCN9074 enumerates over PCIe ~20 s into boot, AFTER
+#     uci-defaults - which is the whole reason hotplug.d/ieee80211/13-qdm530-5ghz-channel
+#     exists - so only the 2.4 GHz radio existed to be seeded.
+#
+# Both radios are therefore seeded from the hotplug script, which runs when a radio
+# actually appears and can address its wifi-iface. This file owns the base address only.
+#
+# Why it matters at all: the phy addresses are not merely non-unique, they are not stable.
+# Across two boots of this board they read 00:03:7f:12:1d:1d / :71:71 and then
+# 00:03:7f:12:2a:2a / :6d:6d - a different BSSID every boot, which breaks client
+# allow-lists and DHCP reservations.
+
 #!/bin/sh
 #
 # QDM530 stores no MAC address anywhere in hardware: 0:ART reads back all 0xff,
@@ -18,17 +38,77 @@
 
 [ "$(board_name)" = "unbranded,qdm530" ] || exit 0
 
-# only touch the LAN bridge device, and only if it is really br-lan
-[ "$(uci -q get network.@device[0].name)" = "br-lan" ] || exit 0
+# Locate the LAN bridge by name rather than assuming it is @device[0], and walk
+# every device section rather than a fixed number of them.
+# Walk by section existence, not by whether a section happens to have a name:
+# a nameless device section earlier in the list would otherwise stop the search
+# before br-lan is reached.
+dev=""
+i=0
+while uci -q get "network.@device[$i]" >/dev/null 2>&1; do
+	if [ "$(uci -q get "network.@device[$i].name")" = "br-lan" ]; then
+		dev="network.@device[$i]"
+		break
+	fi
+	i=$((i + 1))
+done
+[ -n "$dev" ] || exit 0
 
 # keep an already-assigned address (preserved across sysupgrade)
-[ -n "$(uci -q get network.@device[0].macaddr)" ] && exit 0
+[ -n "$(uci -q get "$dev.macaddr")" ] && exit 0
 
-# random unicast (bit0=0), locally-administered (bit1=1) MAC
-octet0=$(printf '%02x' $(( (0x$(hexdump -n1 -e '"%02x"' /dev/urandom) & 0xfe) | 0x02 )))
-rest=$(hexdump -n5 -e '5/1 ":%02x"' /dev/urandom)
+# Random unicast (bit0=0), locally-administered (bit1=1) MAC. Built from the
+# kernel's UUID source rather than hexdump: busybox here does not necessarily
+# provide hexdump or od, and a silent failure would leave the board on the
+# placeholder address that this exists to replace.
+hex=$(tr -d - < /proc/sys/kernel/random/uuid)
+[ "${#hex}" -ge 12 ] || { echo "24_generate-macaddr: no usable random source" >&2; exit 1; }
 
-uci -q set network.@device[0].macaddr="${octet0}${rest}"
-uci -q commit network
+o0=$(printf '%02x' $(( (0x${hex%"${hex#??}"} & 0xfe) | 0x02 )))
+rest=${hex#??}
+mac="$o0"
+n=0
+while [ "$n" -lt 5 ]; do
+	mac="$mac:${rest%"${rest#??}"}"
+	rest=${rest#??}
+	n=$((n + 1))
+done
+
+# Check the digits, not just the shape: a partially built address would still
+# match ??:??:??:??:??:?? and would then be committed.
+H="[0-9a-f]"
+case "$mac" in
+	$H$H:$H$H:$H$H:$H$H:$H$H:$H$H) ;;
+	*) echo "24_generate-macaddr: refusing to set malformed '$mac'" >&2; exit 1 ;;
+esac
+
+# $mac is the board's BASE address.
+#
+# The LAN bridge takes it directly. The two Wi-Fi radios get derived addresses, which was
+# deferred until the radios could be looked at on hardware - that check is now done, and it
+# argues for deriving them: phy0 presented 00:03:7f:12:1d:1d and phy1 00:03:7f:12:71:71.
+# `00:03:7f` is the Atheros OUI and those trailing octets repeat, which is the shape of a
+# synthetic fallback rather than a per-unit address - so two of these boards would very
+# likely collide on the air. Derived from our own locally-administered base they cannot.
+#
+# Seeded, not enforced: only set where nothing is set already, so an operator who has
+# chosen an address keeps it. Nothing is assigned for the cellular WAN - mhi_net_setup()
+# makes it ARPHRD_RAWIP with addr_len 0, so it has no link-layer address at all.
+. /lib/functions/system.sh
+
+uci -q set "$dev.macaddr=$mac" || { echo "24_generate-macaddr: uci set failed" >&2; exit 1; }
+uci -q commit network || { echo "24_generate-macaddr: uci commit failed" >&2; exit 1; }
+[ "$(uci -q get "$dev.macaddr")" = "$mac" ] || {
+	echo "24_generate-macaddr: $mac did not persist" >&2; exit 1; }
+
+# No radio addresses are written here, on purpose. An earlier version derived one
+# per radio into `wireless.@wifi-device[N].macaddr`, which does nothing: on a
+# wifi-device that field is a phy SELECTOR (mac80211 matches a phy by it), not a
+# setter. HW-seen: uci read back da:12:ff:ea:7e:2e while the interface kept
+# 00:03:7f:12:2a:2a. The setter is `macaddr` on the wifi-iface, and the radios do
+# not exist yet when this uci-default runs - the QCN9074 enumerates ~20 s into
+# boot - so it is done from the ieee80211 hotplug instead
+# (hotplug.d/ieee80211/13-qdm530-5ghz-channel, seed_iface_mac). Keeping both
+# would mean two mechanisms writing the same-named field with different meanings.
 
 exit 0
