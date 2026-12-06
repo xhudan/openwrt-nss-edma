@@ -698,6 +698,7 @@ platform_do_upgrade() {
 		CI_UBIPART="rootfs"
 		nand_do_upgrade "$1"
 		;;
+	unbranded,qdm530|\
 	zte,t5400)
 		CI_UBIPART="rootfs"
 		nand_do_upgrade "$1"

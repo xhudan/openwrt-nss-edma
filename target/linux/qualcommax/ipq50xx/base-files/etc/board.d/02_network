@@ -80,6 +80,14 @@ ipq50xx_setup_interfaces()
 	xunison,exigo-hub-d50-5g)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" "wan"
 		;;
+	unbranded,qdm530)
+		# Both ethernet ports are LAN, matching the vendor firmware
+		# (network.lan.ifname='eth0 eth1'). This is a 5G CPE: its WAN is the
+		# Quectel RG520N-EB modem, not an ethernet port. lan1 = IPQ5018
+		# internal 1G GE PHY, lan2 = Realtek RTL8221B 2.5G PHY. (The third
+		# front port is an RJ12 6-pin serial console, not a network port.)
+		ucidef_set_interface_lan "lan1 lan2"
+		;;
 	netgear,wax630e)
 		ucidef_set_interface_lan "lan1 lan2" "dhcp"
 		;;

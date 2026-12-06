@@ -267,6 +267,27 @@ nss_dwmac_board_defaults() {
 		vtu=''
 		keep_bridge=1
 		;;
+	unbranded,qdm530)
+		# UNTESTED. 5G CPE, no switch: GMAC0 = 'lan1' on the IPQ5018
+		# internal GE PHY, GMAC1 = 'lan2' on a Realtek RTL8221B
+		# (2500base-x). The WAN is the Quectel RG520N-EB modem over
+		# PCIe/MHI, not an ethernet port, so both GMACs are LAN and both
+		# sit in br-lan (board.d: ucidef_set_interface_lan "lan1 lan2") -
+		# keep_bridge leaves that bridge alone, as on the WAX630E above.
+		# Both are armed so bridged Wi-Fi <-> either port is accelerated;
+		# the modem's rmnet WAN reaches the firmware through the rmnet_rx
+		# node pair instead (NSS_DRV_RMNET_ENABLE, nexthop eth_rx on this
+		# single-core SoC), not through a phys_if.
+		fw_mask='0x3'
+		trunk='lan2'
+		trunk_if='1'
+		extra_ports='0:lan1'
+		wan_on_trunk=0
+		fabric='none'
+		switch_args=''
+		vtu=''
+		keep_bridge=1
+		;;
 	liteon,wpx8324|\
 	yuncore,ax830|\
 	yuncore,ax850)
