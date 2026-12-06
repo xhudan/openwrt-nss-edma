@@ -1085,3 +1085,38 @@ define Device/zyxel_scr50axe
 		ipq-wifi-zyxel_scr50axe
 endef
 TARGET_DEVICES += zyxel_scr50axe
+define Device/unbranded_qdm530
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := Unbranded
+	DEVICE_MODEL := QDM530 5G CPE
+	SOC := ipq5018
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	NAND_SIZE := 128m
+	IMAGE_SIZE := 50944k
+	DEVICE_DTS_CONFIG := config@mp03.6-c1
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018 \
+		kmod-ath11k-pci \
+		ath11k-firmware-qcn9074 \
+		ipq-wifi-qdm530 \
+		kmod-phy-realtek \
+		mdio-tools \
+		kmod-mhi-pci-generic \
+		kmod-mhi-net \
+		kmod-rmnet \
+		kmod-mhi-wwan-ctrl \
+		kmod-mhi-wwan-mbim \
+		kmod-qrtr \
+		kmod-qrtr-mhi \
+		kmod-leds-aw9523 \
+		kmod-tun \
+		wwand \
+		wwand-qmi \
+		wwand-mbim \
+		wwand-mhi \
+		luci-proto-wwand \
+		luci-app-wwand
+endef
+
+TARGET_DEVICES += unbranded_qdm530
