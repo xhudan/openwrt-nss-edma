@@ -839,7 +839,7 @@ define Device/tplink_eap650-outdoor-v1
 	PAGESIZE := 2048
 	NAND_SIZE := 128m
 	SOC := ipq5018
-	DEVICE_PACKAGES := ath11k-firmware-ipq5018 \
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \
 		kmod-ath11k-pci \
 		ath11k-firmware-qcn9074 \
 		ipq-wifi-tplink_eap650-outdoor-v1 \
@@ -921,7 +921,7 @@ define Device/ubnt_unifi-6-pro
 	DEVICE_ALT0_MODEL := U6-Pro
 	SOC := ipq5018
 	DEVICE_DTS_CONFIG := config@a650
-	DEVICE_PACKAGES := ath11k-firmware-ipq5018 \
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \
 		kmod-ath11k-pci \
 		ath11k-firmware-qcn9074 \
 		ipq-wifi-ubnt_unifi-6-pro \
@@ -1064,7 +1064,7 @@ define Device/zte_t5400
 	PAGESIZE := 2048
 	IMAGE_SIZE := 61440k
 	NAND_SIZE := 256m
-	DEVICE_PACKAGES := ath11k-firmware-ipq5018 \
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \
 		kmod-ath11k-pci \
 		ath11k-firmware-qcn9074 \
 		ipq-wifi-zte_t5400
@@ -1096,7 +1096,7 @@ define Device/unbranded_qdm530
 	NAND_SIZE := 128m
 	IMAGE_SIZE := 50944k
 	DEVICE_DTS_CONFIG := config@mp03.6-c1
-	DEVICE_PACKAGES := ath11k-firmware-ipq5018 \
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \
 		kmod-ath11k-pci \
 		ath11k-firmware-qcn9074 \
 		ipq-wifi-qdm530 \
