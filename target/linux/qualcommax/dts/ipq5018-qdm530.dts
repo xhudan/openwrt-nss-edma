@@ -804,3 +804,17 @@
 &tsens {
 	status = "disabled";
 };
+
+/*
+ * This tree's 0189-arm64-dts-qcom-ipq5018-add-nodes-to-bringup-q6.patch gives the Q6
+ * 0x1700000 (23 MiB), 4 MiB less than the 0x1b00000 OpenWrt carries in the same patch.
+ * The window is what ath11k hands the firmware over QMI on the AHB radio, and the
+ * firmware writes past a short one: with 23 MiB, 0x4c700000..0x4cafffff is ordinary
+ * kernel RAM here, and page-cache pages that land there come back zeroed (modules fail
+ * to load with "invalid endianess", a staged image reads back with a bad chunk), while
+ * the NAND and squashfs stay clean and drop_caches "heals" it by re-reading. It is
+ * invisible to CONFIG_DMA_API_DEBUG because the firmware writes it, not the host.
+ */
+&q6_region {
+	reg = <0x0 0x4b000000 0x0 0x1b00000>;
+};
