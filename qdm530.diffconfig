@@ -1,0 +1,70 @@
+#
+# Build seed for the Unbranded QDM530 5G CPE on the NSS tree.
+#
+# Use it from a clean checkout of the qdm530 branch:
+#
+#     cp qdm530.diffconfig .config
+#     make defconfig
+#     make -j$(nproc)
+#
+# What it pins: the NSS data plane (qca-nss-drv + ecm + the dwmac glue),
+# ath11k with NSS Wi-Fi offload, firmware 12.2 on the medium memory
+# profile, and the board itself. Everything the board needs beyond that
+# comes from DEVICE_PACKAGES, which only sets CONFIG_DEFAULT_* symbols and
+# so does not show up here - ath11k-firmware-ipq5018 and wwand-qrtr among
+# them. Check them in the generated .config, not in this file.
+#
+CONFIG_TARGET_qualcommax=y
+CONFIG_TARGET_qualcommax_ipq50xx=y
+CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_unbranded_qdm530=y
+CONFIG_DEVEL=y
+CONFIG_ATH11K_NSS_SUPPORT=y
+CONFIG_ATH_USER_REGD=y
+CONFIG_CCACHE=y
+# CONFIG_DROPBEAR_ECC_384 is not set
+# CONFIG_DROPBEAR_ECC_521 is not set
+CONFIG_LIBNCURSES_TERMINFO=""
+CONFIG_NSS_DRV_IPV6_ENABLE=y
+CONFIG_NSS_DRV_PPPOE_ENABLE=y
+CONFIG_NSS_DRV_RMNET_ENABLE=y
+CONFIG_NSS_DRV_VIRT_IF_ENABLE=y
+CONFIG_NSS_DRV_VLAN_ENABLE=y
+CONFIG_NSS_DRV_WIFIOFFLOAD_ENABLE=y
+CONFIG_NSS_DRV_WIFI_EXT_VDEV_ENABLE=y
+CONFIG_NSS_FIRMWARE_VERSION_12_2=y
+# CONFIG_NSS_FIRMWARE_VERSION_12_5 is not set
+CONFIG_NSS_MEM_PROFILE_MEDIUM=y
+CONFIG_PACKAGE_ATH_DFS=y
+CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y
+CONFIG_PACKAGE_dumpimage=y
+CONFIG_PACKAGE_ethtool=y
+CONFIG_PACKAGE_ip-full=y
+CONFIG_PACKAGE_iperf3=y
+CONFIG_PACKAGE_ipq-wifi-glinet_gl-b3000=y
+CONFIG_PACKAGE_kmod-ath=y
+# CONFIG_PACKAGE_kmod-libphy is not set
+# CONFIG_PACKAGE_kmod-mdio-netlink is not set
+# CONFIG_PACKAGE_kmod-phy-realtek is not set
+CONFIG_PACKAGE_kmod-qca-dsa-nss=y
+CONFIG_PACKAGE_kmod-qca-dwmac-nss=y
+CONFIG_PACKAGE_kmod-qca-nss-drv=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-netlink=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-vlan-mgr=y
+CONFIG_PACKAGE_kmod-qca-nss-ecm=y
+CONFIG_PACKAGE_kmod-qca8337-nss=y
+CONFIG_PACKAGE_kmod-rtl8367s-nss=y
+# CONFIG_PACKAGE_kmod-tun is not set
+CONFIG_PACKAGE_libatomic=y
+CONFIG_PACKAGE_libbpf=y
+CONFIG_PACKAGE_libelf=y
+CONFIG_PACKAGE_libiperf3=y
+CONFIG_PACKAGE_libncurses=y
+CONFIG_PACKAGE_libnl-nss=y
+# CONFIG_PACKAGE_mdio-tools is not set
+CONFIG_PACKAGE_nss-firmware=y
+CONFIG_PACKAGE_nss-firmware-ipq50xx=y
+CONFIG_PACKAGE_nss-tools-dwmac=y
+CONFIG_PACKAGE_nssinfo=y
+CONFIG_PACKAGE_terminfo=y
+# CONFIG_PACKAGE_ustp is not set
